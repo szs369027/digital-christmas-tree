@@ -1,0 +1,33 @@
+(async () => {
+  const wait = async (fn, label) => { for(let i=0;i<120;i++){if(fn()) return; await new Promise(r=>setTimeout(r,500));} throw new Error('Timeout: '+label); };
+  const check = (v,s) => {if(!v) throw new Error(s);};
+  await wait(()=>document.getElementById('cloudCreate'),'cloud panel');
+  document.getElementById('cloudCreate').click();
+  await wait(()=>document.getElementById('cloudDialog').open,'created');
+  const id=new URL(location.href).searchParams.get('work');
+  const view=document.getElementById('cloudViewURL').value;
+  check(!new URL(view).hash,'public link has no secret');
+  document.getElementById('cloudClose').click();
+  document.getElementById('btnEdit').click();
+  document.getElementById('eBody').value='browser integration test';
+  document.getElementById('eBody').dispatchEvent(new Event('input',{bubbles:true}));
+  document.getElementById('eCancel').click();
+  await wait(()=>document.getElementById('cloudStatus').textContent.includes('已保存到云端'),'autosave letter');
+  const dt=new DataTransfer();
+  const data=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jBuoAAAAASUVORK5CYII='),x=>x.charCodeAt(0));
+  dt.items.add(new File([data],'test.png',{type:'image/png'}));
+  document.getElementById('filePhoto').files=dt.files;
+  document.getElementById('filePhoto').dispatchEvent(new Event('change',{bubbles:true}));
+  await wait(()=>window.__xmas.bundle.build().photos.length===1,'photo imported');
+  await new Promise(r=>setTimeout(r,2000));
+  await wait(()=>document.getElementById('cloudStatus').textContent.includes('已保存到云端'),'autosave photo');
+  const frame=document.createElement('iframe');frame.src=view;frame.style.display='none';document.body.appendChild(frame);
+  await wait(()=>frame.contentDocument?.getElementById('cloudStatus')?.textContent.includes('观看模式'),'viewer loaded');
+  const vd=frame.contentDocument;
+  check(vd.getElementById('btnEdit').disabled,'viewer editor blocked');
+  check(vd.getElementById('btnPhoto').disabled,'viewer photo upload blocked');
+  check(frame.contentWindow.__xmas.bundle.build().letter.body==='browser integration test','saved letter restored');
+  check(frame.contentWindow.__xmas.bundle.build().photos.length===1,'saved photo restored');
+  check(vd.getElementById('cloudLibrary').hidden,'viewer library hidden');
+  return {pass:true,workId:id,checks:['create','secret-free share URL','letter autosave','photo autosave','reload persistence','viewer read-only','library privacy']};
+})()
