@@ -34,9 +34,14 @@ const ws = new WebSocket(await getWs());
 let id = 0;
 const pending = new Map();
 const logs = [];
+const requests = [];
 
 ws.addEventListener('message', (ev) => {
   const m = JSON.parse(ev.data);
+  if (m.method === 'Network.requestWillBeSent') {
+    const u = new URL(m.params.request.url);
+    requests.push(u.origin + u.pathname);
+  }
   if (m.id && pending.has(m.id)) {
     const { resolve, reject } = pending.get(m.id);
     pending.delete(m.id);
@@ -62,6 +67,8 @@ const send = (method, params = {}) => new Promise((resolve, reject) => {
 await new Promise(r => ws.addEventListener('open', r, { once: true }));
 await send('Runtime.enable');
 await send('Page.enable');
+if (process.env.TRACE_NET) await send('Network.enable');
+if (process.env.INIT_JS) await send('Page.addScriptToEvaluateOnNewDocument', { source: process.env.INIT_JS });
 await send('Emulation.setDeviceMetricsOverride', { width: +w, height: +h, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url });
 await sleep(+waitMs);
@@ -69,6 +76,7 @@ await sleep(+waitMs);
 if (evalJs) {
   const r = await send('Runtime.evaluate', { expression: evalJs, awaitPromise: true, returnByValue: true });
   console.log('eval:', JSON.stringify(r.result?.value));
+  if (r.exceptionDetails) { logs.push('[eval exception] ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); process.exitCode = 1; }
   await sleep(+(process.env.POST_MS || 900));
 }
 
@@ -77,8 +85,9 @@ fs.writeFileSync(out, Buffer.from(shot.data, 'base64'));
 
 console.log('--- console/errors ---');
 console.log(logs.length ? logs.join('\n') : '(none)');
+if (process.env.TRACE_NET) console.log('requests:', JSON.stringify(requests));
 console.log('saved', out);
 
 ws.close();
 proc.kill();
-process.exit(0);
+process.exit(process.exitCode || 0);
