@@ -290,6 +290,19 @@
 </head>
 <body>
 <canvas id="scene"></canvas>
+<div id="startup" role="status" style="position:fixed;inset:45% 8% auto;text-align:center;color:#e1c798;z-index:100;font:14px/2 sans-serif">正在点亮圣诞树…<br><small>首次打开请稍候</small></div>
+<noscript><p style="position:fixed;top:40%;left:10%;right:10%;color:#e1c798;text-align:center;z-index:101">请在启用 JavaScript 的系统浏览器中打开此网页。</p></noscript>
+<script>
+(function () {
+  function showError() {
+    var el = document.getElementById('startup');
+    if (!el || el.hidden) return;
+    el.innerHTML = '动画尚未启动，请尝试刷新，或在手机系统浏览器中打开。<br><button type="button" onclick="location.reload()" style="padding:8px 18px;margin-top:12px;background:#233c30;color:#fff;border:1px solid #bfa970;border-radius:8px">重新加载</button>';
+  }
+  window.addEventListener('error', showError);
+  setTimeout(showError, 12000);
+})();
+</script>
 
 <header class="topbar">
   <span class="mark">Merry Christmas</span>
@@ -372,9 +385,11 @@
     body:  '窗外的灯一点一点亮起来的时候，我忽然意识到，圣诞节又到了。空气里有姜饼和松针的味道，街上的橱窗都在发光。\n\n我在这棵树上挂了一些东西：几张照片，几件小事，还有一句一直没说出口的话。你张手，它们就散开；你握拳，它们又聚回来——像这些年，我反复练习的那些开场白。\n\n如果非要在今天许一个愿，我不求万事顺遂，只求明年这个时候，还能和你一起，把这棵树再点亮一次。'
   };
 
-  var MP_CDN   = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
-  var MP_WASM  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
-  var MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+  var SITE_ROOT = new URL(location.pathname.indexOf('/prototype/') >= 0 ? '../' : './', location.href).href;
+  var LOCAL_GESTURE = location.protocol === 'https:' || location.protocol === 'http:';
+  var MP_CDN = LOCAL_GESTURE ? SITE_ROOT + 'assets/mediapipe/vision_bundle.mjs' : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+  var MP_WASM = LOCAL_GESTURE ? SITE_ROOT + 'assets/mediapipe/wasm' : 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+  var MP_MODEL = LOCAL_GESTURE ? SITE_ROOT + 'prototype/models/hand_landmarker.task' : 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
   var qs = new URLSearchParams(location.search);
   if (qs.get('to'))   CONFIG.to   = qs.get('to');
@@ -388,6 +403,7 @@
   /* =========================================================
    * 1. 画布 / 投影
    * =======================================================*/
+  var startup = $('startup');
   var cvs = $('scene');
   var ctx = cvs.getContext('2d', { alpha: false });
   var W = 0, H = 0, DPR = 1;
@@ -403,7 +419,7 @@
   };
 
   function resize() {
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    DPR = Math.min(window.devicePixelRatio || 1, window.innerWidth < 760 ? 1.5 : 2);
     W = window.innerWidth;
     H = window.innerHeight;
     cvs.width = Math.round(W * DPR);
@@ -1137,7 +1153,7 @@
   /* --- 本地模型优先：随项目分发的 7.8MB 文件，仅 http(s) 可用 --- */
   async function tryLocalModel() {
     try {
-      var res = await fetch('models/hand_landmarker.task', { cache: 'force-cache' });
+      var res = await fetch(MP_MODEL, { cache: 'force-cache' });
       if (!res.ok) return null;
       var ab = await res.arrayBuffer();
       return ab.byteLength > 100000 ? new Uint8Array(ab) : null;
@@ -1273,16 +1289,8 @@
       if (!MP) MP = await withTimeout(import(MP_CDN), 25000, 'SDK_TIMEOUT');
       diagLine('✓ SDK 已加载');
 
-      var fileset = null;
-      var isHttp = location.protocol === 'http:' || location.protocol === 'https:';
-      if (isHttp) {
-        try { fileset = await withTimeout(MP.FilesetResolver.forVisionTasks('wasm'), 20000, 'WASM_LOCAL_FAIL'); }
-        catch (e) { fileset = null; }
-      }
-      if (!fileset) {
-        fileset = await withTimeout(MP.FilesetResolver.forVisionTasks(MP_WASM), 30000, 'WASM_TIMEOUT');
-      }
-      diagLine('✓ wasm 就绪（' + (isHttp ? '本地' : 'CDN') + '）');
+      var fileset = await withTimeout(MP.FilesetResolver.forVisionTasks(MP_WASM), 30000, 'WASM_TIMEOUT');
+      diagLine('✓ wasm 就绪（' + (LOCAL_GESTURE ? '本站' : 'CDN') + '）');
 
       /* ---- 3. 模型：内嵌 base64 → 本地文件 → IndexedDB → 远程下载 ---- */
       var modelBuf = await readInlineModel();
@@ -1902,6 +1910,7 @@
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, W, H);
 
+    if (startup) { startup.hidden = true; startup = null; }
     requestAnimationFrame(render);
   }
 
@@ -2306,6 +2315,18 @@
   // Included inside the application closure by tools/add-cloud.py.
   var cloud = { id: '', token: '', revision: 0, editable: false, applying: false, dirty: false, busy: false, conflict: false, timer: null, ready: false };
   var CLOUD_API = 'https://corvgiuzfhoiwjrdklwd.supabase.co/functions/v1/christmas-works';
+  function cloudFetch(url, options, timeoutMs) {
+    var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer;
+    options = options || {};
+    if (ctrl) options.signal = ctrl.signal;
+    var timeout = new Promise(function(resolve, reject) {
+      timer = setTimeout(function() { if (ctrl) ctrl.abort(); reject(new Error('连接超时，请检查网络后重试')); }, timeoutMs || 60000);
+    });
+    return Promise.race([fetch(url, options), timeout]).then(function(r) {
+      clearTimeout(timer); return r;
+    }, function(e) { clearTimeout(timer); throw e; });
+  }
   function cloudStatus(text) { var el = $('cloudStatus'); if (el) el.textContent = text; }
   function cloudPermissions() {
     ['btnPhoto', 'btnImport', 'btnEdit', 'filePhoto', 'fileMusic', 'fileBundle'].forEach(function(id) {
@@ -2316,9 +2337,9 @@
     $('cloudLinks').hidden = !cloud.editable;
   }
   async function cloudRequest(data) {
-    var r = await fetch(CLOUD_API, {
+    var r = await cloudFetch(CLOUD_API, {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-edit-token': cloud.token },
-      body: JSON.stringify(data), signal: AbortSignal.timeout(60000)
+      body: JSON.stringify(data)
     });
     var result = await r.json();
     if (!r.ok) { var err = new Error(result.error || '服务暂时不可用'); err.status = r.status; throw err; }
@@ -2366,7 +2387,9 @@
     if (!cloud.editable) return;
     $('cloudViewURL').value = cloudURL(cloud.id);
     $('cloudEditURL').value = cloudURL(cloud.id, cloud.token);
-    $('cloudDialog').showModal();
+    var dialog = $('cloudDialog');
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
   }
   async function cloudCreate() {
     if (cloud.busy || !cloud.ready) return;
@@ -2384,7 +2407,7 @@
     finally { cloud.busy = false; $('cloudCreate').disabled = false; }
   }
   async function cloudLoad() {
-    var r = await fetch(CLOUD_API + '?id=' + encodeURIComponent(cloud.id), {cache:'no-store', signal:AbortSignal.timeout(60000)});
+    var r = await cloudFetch(CLOUD_API + '?id=' + encodeURIComponent(cloud.id), {cache:'no-store'});
     var result = await r.json(); if (!r.ok) throw new Error(result.error || '读取失败');
     if (cloud.token) {
       await cloudRequest({action:'verify',id:cloud.id});
@@ -2401,18 +2424,25 @@
   async function initCloud() {
     document.head.insertAdjacentHTML('beforeend', '<meta name="referrer" content="no-referrer"><style>.cloudbar{position:fixed;left:12px;top:62px;z-index:50;max-width:calc(100vw - 24px);padding:10px;border-radius:12px;background:#10251fe8;color:#fff;font:12px/1.6 sans-serif}.cloudbar button, #cloudDialog button{background:#275b48;color:white;border:1px solid #719d88;border-radius:7px;padding:7px;margin:3px;cursor:pointer}.cloudbar button[hidden]{display:none}#cloudStatus{max-width:340px;white-space:normal}.cloudbar details a{display:block;color:#d6ffe5}#cloudDialog{background:#12291f;color:white;border:1px solid #719d88;border-radius:15px;width:min(440px,85vw)}#cloudDialog input{display:block;box-sizing:border-box;width:100%;padding:10px;margin:10px 0;color:#fff;background:#071a12;border:1px solid #719d88}#cloudDialog::backdrop{background:#000a}body.immersive .cloudbar{display:none}</style>');
     var bar = document.createElement('aside'); bar.className = 'cloudbar';
-    bar.innerHTML = '<div id="cloudStatus" role="status" aria-live="polite">正在连接作品库…</div><button id="cloudCreate">创建我的作品</button><button id="cloudSave" hidden>立即保存</button><button id="cloudLinks" hidden>分享 / 管理链接</button><details id="cloudLibrary"><summary>我的作品（此浏览器）</summary><div id="cloudLibraryList"></div></details>';
+    bar.innerHTML = '<div id="cloudStatus" role="status" aria-live="polite">正在连接作品库…</div><button id="cloudCreate">创建我的作品</button><button id="cloudSave" hidden>立即保存</button><button id="cloudLinks" hidden>分享 / 管理链接</button><button id="cloudRetry" hidden>重新加载作品</button><details id="cloudLibrary"><summary>我的作品（此浏览器）</summary><div id="cloudLibraryList"></div></details>';
     document.body.appendChild(bar);
     var dialog = document.createElement('dialog'); dialog.id = 'cloudDialog';
     dialog.innerHTML = '<h3>作品链接</h3><label>公开观看链接：发给朋友，只能看<input id="cloudViewURL" readonly></label><button data-copy="cloudViewURL">复制观看链接</button><label>私人管理链接：只有你保管，可以修改<input id="cloudEditURL" readonly></label><button data-copy="cloudEditURL">复制管理链接</button><p>请备份管理链接。换手机用它继续编辑；没有账号，链接丢失无法通过身份找回。</p><button id="cloudClose">关闭</button>';
     document.body.appendChild(dialog);
-    $('cloudClose').onclick = function() { dialog.close(); };
+    $('cloudClose').onclick = function() { if (typeof dialog.close === 'function') dialog.close(); else dialog.removeAttribute('open'); };
     dialog.querySelectorAll('[data-copy]').forEach(function(btn) { btn.onclick = async function() {
       var input = $(btn.dataset.copy); input.select();
       try { await navigator.clipboard.writeText(input.value); btn.textContent = '已复制'; }
       catch(e) { toast('请长按或选中文字复制', 3000); }
     }; });
     $('cloudCreate').onclick = cloudCreate;
+    $('cloudRetry').onclick = async function() {
+      if (cloud.applying) return;
+      $('cloudRetry').disabled = true; cloudStatus('正在重新加载作品…');
+      try { await cloudLoad(); cloud.ready = true; $('cloudRetry').hidden = true; }
+      catch(e) { cloudStatus('作品加载失败，请检查网络后重试'); }
+      finally { $('cloudRetry').disabled = false; }
+    };
     $('cloudSave').onclick = function() { cloudSave(); };
     $('cloudLinks').onclick = cloudShowLinks;
     cloudLibrary().forEach(function(w) {
@@ -2435,7 +2465,7 @@
       if (cloud.id) await cloudLoad();
       else cloudStatus('无需注册 · 创建自己的作品，或打开朋友的观看链接');
       cloud.ready = true;
-    } catch(e) { cloudStatus('载入失败：' + e.message + ' · 请刷新重试'); }
+    } catch(e) { cloudStatus('作品载入失败：' + e.message); $('cloudRetry').hidden = false; }
     // Viewers fetch the latest saved version when returning to this tab.
     document.addEventListener('visibilitychange', function() {
       if(!document.hidden && cloud.id && !cloud.editable && cloud.ready) cloudLoad().catch(function(e){cloudStatus('更新失败：'+e.message);});
@@ -2443,7 +2473,7 @@
     setInterval(async function() {
       if (document.hidden || !cloud.id || cloud.editable || !cloud.ready || cloud.applying) return;
       try {
-        var r = await fetch(CLOUD_API + '?id=' + cloud.id + '&since=' + cloud.revision, {cache:'no-store', signal:AbortSignal.timeout(30000)});
+        var r = await cloudFetch(CLOUD_API + '?id=' + cloud.id + '&since=' + cloud.revision, {cache:'no-store'}, 30000);
         if (!r.ok) throw new Error('暂时无法更新');
         var value = await r.json();
         if (!value.unchanged) await cloudLoad();

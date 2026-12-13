@@ -1,5 +1,7 @@
 # 圣诞树 · 书信告白
 
+GitHub Pages 的 `index.html` 是约100KB的轻量首页，不内嵌手势模型。手势 SDK、wasm、模型仅点击「手势」后从本站加载。更新首页运行 `python tools/build-site.py`，不要用单文件版覆盖它。云端作品功能见 `docs/云端作品库.md`。
+
 复刻抖音「3D 粒子圣诞树 + 手势 + 书信」的单文件网页。零构建，双击即用。
 
 > 源码仓库：<https://github.com/kunkun-778/digital-christmas-tree>（公开）
