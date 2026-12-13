@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 
 const [url, out, w = '1440', h = '900', waitMs = '4000', evalJs = ''] = process.argv.slice(2);
-const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const CHROME = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const port = 9334;
 
 const proc = spawn(CHROME, [

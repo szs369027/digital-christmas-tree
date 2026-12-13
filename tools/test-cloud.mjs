@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import fs from 'node:fs';
+const base = 'https://corvgiuzfhoiwjrdklwd.supabase.co/functions/v1/christmas-works';
+const bundle = name => ({app:'xmas-letter',v:1,letter:{to:name,from:'test',greet:'test',body:'test'},photos:[],music:null});
+const post = async (data, token) => {
+  const r = await fetch(base,{method:'POST',headers:{'Content-Type':'application/json',...(token?{'x-edit-token':token}:{})},body:JSON.stringify(data)});
+  return {status:r.status,data:await r.json()};
+};
+const a=randomBytes(32).toString('hex'), b=randomBytes(32).toString('hex');
+const first=await post({action:'create',bundle:bundle('A')},a);
+assert.equal(first.status,201,JSON.stringify(first));
+const second=await post({action:'create',bundle:bundle('B')},b);
+assert.equal(second.status,201,JSON.stringify(second));
+fs.writeFileSync(new URL('./test-work-ids.json',import.meta.url),JSON.stringify([first.data.id,second.data.id]));
+assert.equal((await post({action:'save',id:first.data.id,revision:1,bundle:bundle('wrong')},b)).status,403);
+assert.equal((await post({action:'save',id:first.data.id,revision:1,bundle:bundle('wrong')})).status,403);
+assert.equal((await post({action:'save',id:first.data.id,revision:1,bundle:bundle('A updated')},a)).status,200);
+assert.equal((await post({action:'save',id:first.data.id,revision:1,bundle:bundle('stale')},a)).status,409);
+const getA=await (await fetch(base+'?id='+first.data.id)).json();
+const getB=await (await fetch(base+'?id='+second.data.id)).json();
+assert.equal(getA.bundle.letter.to,'A updated'); assert.equal(getB.bundle.letter.to,'B');
+assert.equal(getA.edit_hash,undefined); assert.equal(getA.token,undefined);
+const unchanged=await (await fetch(base+'?id='+first.data.id+'&since=2')).json(); assert.equal(unchanged.unchanged,true);
+const unsafe=bundle('bad');unsafe.photos=[{data:'https://example.com/leak'}];
+assert.equal((await post({action:'save',id:first.data.id,revision:2,bundle:unsafe},a)).status,400);
+console.log('PASS: create, persist, public read, isolated workspaces, rejected visitor/cross-owner writes, conflict detection, no token leak, update polling, media validation');
