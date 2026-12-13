@@ -1,0 +1,7 @@
+# 忽略本地产物与体积较大的可再下载资源
+.workbuddy/
+prototype/wasm/
+tools/__pycache__/
+*.log
+.DS_Store
+Thumbs.db

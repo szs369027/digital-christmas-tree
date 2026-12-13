@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>gesture probe</title>
+<style>body{background:#0b0f14;color:#cde;font:13px/1.8 ui-monospace,monospace;padding:20px}
+pre{white-space:pre-wrap}</style></head>
+<body>
+<video id="v" playsinline muted style="width:320px;border:1px solid #345"></video>
+<pre id="log">running…</pre>
+<script>
+var CDN = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+var WS  = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+var MD  = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+var L = [];
+function out(s) { L.push(s); document.getElementById('log').textContent = L.join('\n'); }
+
+(async function () {
+  var t0 = Date.now();
+  function mark(s) { out('[' + (Date.now() - t0) + 'ms] ' + s); }
+  mark('start protocol=' + location.protocol + ' secure=' + window.isSecureContext);
+  mark('mediaDevices=' + !!navigator.mediaDevices);
+
+  var stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }, audio: false });
+    mark('1 getUserMedia OK ' + stream.getVideoTracks()[0].label);
+  } catch (e) {
+    mark('1 getUserMedia FAIL ' + e.name + ' ' + e.message);
+    return;
+  }
+
+  var v = document.getElementById('v');
+  v.srcObject = stream;
+  try {
+    await v.play();
+    mark('2 video.play OK ' + v.videoWidth + 'x' + v.videoHeight);
+  } catch (e) {
+    mark('2 video.play FAIL ' + e.name + ' ' + e.message);
+  }
+
+  var m;
+  try { m = await import(CDN); mark('3 import OK'); }
+  catch (e) { mark('3 import FAIL ' + e.message); return; }
+
+  var fs;
+  try { fs = await m.FilesetResolver.forVisionTasks(WS); mark('4 fileset OK'); }
+  catch (e) { mark('4 fileset FAIL ' + e.message); return; }
+
+  var hl = null;
+  try {
+    hl = await m.HandLandmarker.createFromOptions(fs, {
+      baseOptions: { modelAssetPath: MD, delegate: 'GPU' },
+      runningMode: 'VIDEO', numHands: 2
+    });
+    mark('5 create(GPU) OK');
+  } catch (e) {
+    mark('5 create(GPU) FAIL ' + e.message);
+    try {
+      hl = await m.HandLandmarker.createFromOptions(fs, {
+        baseOptions: { modelAssetPath: MD, delegate: 'CPU' },
+        runningMode: 'VIDEO', numHands: 2
+      });
+      mark('5b create(CPU) OK');
+    } catch (e2) {
+      mark('5b create(CPU) FAIL ' + e2.message);
+      return;
+    }
+  }
+
+  await new Promise(function (r) { setTimeout(r, 700); });
+  try {
+    var res = hl.detectForVideo(v, performance.now());
+    mark('6 detect OK hands=' + ((res.landmarks || []).length) + ' ms=' + (Date.now() - t0));
+    for (var i = 0; i < 6; i++) {
+      await new Promise(function (r) { setTimeout(r, 400); });
+      var t = performance.now();
+      var r2 = hl.detectForVideo(v, t);
+      mark('   loop#' + i + ' hands=' + ((r2.landmarks || []).length) + ' t=' + Math.round(t));
+    }
+  } catch (e) {
+    mark('6 detect FAIL ' + e.message);
+  }
+
+  mark('DONE');
+  window.__probeDone = true;
+})();
+</script>
+</body>
+</html>
